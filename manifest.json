@@ -1,0 +1,13 @@
+{
+  "name": "UserTimezone",
+  "description": "Shows each user's local time on their profile, in DM headers, and in server member panels. Supports auto-detection from locale and manual timezone assignment per user.",
+  "authors": [
+    {
+      "name": "Abi",
+      "id": "1090237597651046440"
+    }
+  ],
+  "version": "1.0.2",
+  "main": "index.js",
+  "hash": "cfe174c90e75e3b18844aefab5457568aa7021672e708ced3f4ad5198b2c4602"
+}
