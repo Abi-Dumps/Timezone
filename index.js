@@ -1,7 +1,7 @@
 (() => {
 "use strict";
 
-// ── Timezone list (offset label + IANA key + display name) ─────────────────────
+// ── Timezone list ──────────────────────────────────────────────────────────────
 var TIMEZONES = [
   { label: "-12:00  International Date Line West", iana: "Etc/GMT+12" },
   { label: "-11:00  Coordinated Universal Time-11", iana: "Etc/GMT+11" },
@@ -59,85 +59,54 @@ var TIMEZONES = [
   { label: "+13:00  Nuku'alofa (Tonga)", iana: "Pacific/Tongatapu" },
 ];
 
-// ── locale → IANA auto-map ─────────────────────────────────────────────────────
 var LOCALE_MAP = {
-  "en-US": "America/New_York", "en-GB": "Europe/London",
-  "en-AU": "Australia/Sydney", "en-CA": "America/Toronto",
-  "en-NZ": "Pacific/Auckland", "en-IN": "Asia/Kolkata",
-  "en-PH": "Asia/Manila", "en-SG": "Asia/Singapore",
-  "en-ZA": "Africa/Johannesburg", "en-IE": "Europe/Dublin",
-  "de": "Europe/Berlin", "de-DE": "Europe/Berlin", "de-AT": "Europe/Vienna",
-  "de-CH": "Europe/Zurich", "fr": "Europe/Paris", "fr-FR": "Europe/Paris",
-  "fr-CA": "America/Toronto", "fr-BE": "Europe/Brussels",
-  "es": "Europe/Madrid", "es-ES": "Europe/Madrid", "es-MX": "America/Mexico_City",
-  "es-AR": "America/Argentina/Buenos_Aires", "es-CO": "America/Bogota",
-  "es-CL": "America/Santiago", "es-PE": "America/Lima",
-  "pt": "Europe/Lisbon", "pt-BR": "America/Sao_Paulo", "pt-PT": "Europe/Lisbon",
-  "it": "Europe/Rome", "it-IT": "Europe/Rome",
-  "nl": "Europe/Amsterdam", "nl-NL": "Europe/Amsterdam", "nl-BE": "Europe/Brussels",
-  "ru": "Europe/Moscow", "ru-RU": "Europe/Moscow",
-  "ja": "Asia/Tokyo", "ja-JP": "Asia/Tokyo",
-  "ko": "Asia/Seoul", "ko-KR": "Asia/Seoul",
-  "zh": "Asia/Shanghai", "zh-CN": "Asia/Shanghai", "zh-TW": "Asia/Taipei",
-  "zh-HK": "Asia/Hong_Kong",
-  "ar": "Asia/Riyadh", "ar-SA": "Asia/Riyadh", "ar-EG": "Africa/Cairo",
-  "ar-AE": "Asia/Dubai",
-  "tr": "Europe/Istanbul", "tr-TR": "Europe/Istanbul",
-  "pl": "Europe/Warsaw", "pl-PL": "Europe/Warsaw",
-  "sv": "Europe/Stockholm", "sv-SE": "Europe/Stockholm",
-  "da": "Europe/Copenhagen", "da-DK": "Europe/Copenhagen",
-  "fi": "Europe/Helsinki", "fi-FI": "Europe/Helsinki",
-  "nb": "Europe/Oslo", "no": "Europe/Oslo",
-  "uk": "Europe/Kiev", "uk-UA": "Europe/Kiev",
-  "cs": "Europe/Prague", "cs-CZ": "Europe/Prague",
-  "hu": "Europe/Budapest", "hu-HU": "Europe/Budapest",
-  "ro": "Europe/Bucharest", "ro-RO": "Europe/Bucharest",
-  "el": "Europe/Athens", "el-GR": "Europe/Athens",
-  "he": "Asia/Jerusalem", "he-IL": "Asia/Jerusalem",
-  "hi": "Asia/Kolkata", "hi-IN": "Asia/Kolkata",
-  "bn": "Asia/Dhaka", "bn-BD": "Asia/Dhaka",
-  "id": "Asia/Jakarta", "id-ID": "Asia/Jakarta",
-  "ms": "Asia/Kuala_Lumpur", "ms-MY": "Asia/Kuala_Lumpur",
-  "th": "Asia/Bangkok", "th-TH": "Asia/Bangkok",
-  "vi": "Asia/Ho_Chi_Minh", "vi-VN": "Asia/Ho_Chi_Minh",
+  "en-US":"America/New_York","en-GB":"Europe/London","en-AU":"Australia/Sydney",
+  "en-CA":"America/Toronto","en-NZ":"Pacific/Auckland","en-IN":"Asia/Kolkata",
+  "en-PH":"Asia/Manila","en-SG":"Asia/Singapore","en-ZA":"Africa/Johannesburg",
+  "de":"Europe/Berlin","de-DE":"Europe/Berlin","fr":"Europe/Paris","fr-FR":"Europe/Paris",
+  "es":"Europe/Madrid","es-MX":"America/Mexico_City","es-AR":"America/Argentina/Buenos_Aires",
+  "pt":"Europe/Lisbon","pt-BR":"America/Sao_Paulo","it":"Europe/Rome","it-IT":"Europe/Rome",
+  "nl":"Europe/Amsterdam","ru":"Europe/Moscow","ru-RU":"Europe/Moscow",
+  "ja":"Asia/Tokyo","ja-JP":"Asia/Tokyo","ko":"Asia/Seoul","ko-KR":"Asia/Seoul",
+  "zh":"Asia/Shanghai","zh-CN":"Asia/Shanghai","zh-TW":"Asia/Taipei","zh-HK":"Asia/Hong_Kong",
+  "ar":"Asia/Riyadh","ar-SA":"Asia/Riyadh","ar-EG":"Africa/Cairo","ar-AE":"Asia/Dubai",
+  "tr":"Europe/Istanbul","pl":"Europe/Warsaw","sv":"Europe/Stockholm",
+  "da":"Europe/Copenhagen","fi":"Europe/Helsinki","nb":"Europe/Oslo","no":"Europe/Oslo",
+  "uk":"Europe/Kiev","cs":"Europe/Prague","hu":"Europe/Budapest","ro":"Europe/Bucharest",
+  "el":"Europe/Athens","he":"Asia/Jerusalem","hi":"Asia/Kolkata","bn":"Asia/Dhaka",
+  "id":"Asia/Jakarta","ms":"Asia/Kuala_Lumpur","th":"Asia/Bangkok","vi":"Asia/Ho_Chi_Minh",
 };
 
-function guessTimezoneFromLocale(locale) {
+function guessTimezone(locale) {
   if (!locale) return null;
-  if (LOCALE_MAP[locale]) return LOCALE_MAP[locale];
-  var lang = locale.split("-")[0];
-  if (LOCALE_MAP[lang]) return LOCALE_MAP[lang];
-  return null;
+  return LOCALE_MAP[locale] || LOCALE_MAP[locale.split("-")[0]] || null;
 }
 
-// ── format time in a given IANA timezone ───────────────────────────────────────
 function formatTime(iana) {
   try {
     return new Intl.DateTimeFormat("en-US", {
-      timeZone: iana, hour: "2-digit", minute: "2-digit",
-      hour12: true, weekday: "short",
+      timeZone: iana, hour: "2-digit", minute: "2-digit", hour12: true, weekday: "short"
     }).format(new Date());
   } catch (_) { return "??:??"; }
 }
 
-function getOffsetLabel(iana) {
-  var entry = TIMEZONES.find(function(t) { return t.iana === iana; });
-  if (entry) return entry.label;
-  return iana;
+function getOffsetStr(iana) {
+  var e = TIMEZONES.find(function(t) { return t.iana === iana; });
+  return e ? e.label.split("  ")[0].trim() : "";
 }
 
-// ── storage ────────────────────────────────────────────────────────────────────
+// ── Storage ────────────────────────────────────────────────────────────────────
 var stor = null;
 function initStorage() {
   try { stor = vendetta.plugin.storage; if (!stor.users) stor.users = {}; }
   catch (_) { stor = { users: {} }; }
 }
-function getUserTZ(userId) { return stor && stor.users && stor.users[userId] || null; }
-function setUserTZ(userId, iana) { if (stor) { stor.users[userId] = iana; } }
-function clearUserTZ(userId) { if (stor && stor.users) delete stor.users[userId]; }
+function getUserTZ(uid) { return stor && stor.users && stor.users[uid] || null; }
+function setUserTZ(uid, iana) { if (stor) stor.users[uid] = iana; }
+function clearUserTZ(uid) { if (stor && stor.users) delete stor.users[uid]; }
 
-// ── module refs ────────────────────────────────────────────────────────────────
-var React, ReactNative, UserStore, RelationshipStore;
+// ── Module refs ────────────────────────────────────────────────────────────────
+var React, ReactNative, UserStore, Dispatcher;
 var _patches = [];
 
 function loadModules() {
@@ -145,47 +114,226 @@ function loadModules() {
     var m = vendetta.metro;
     React = m.common && m.common.React;
     ReactNative = m.common && m.common.ReactNative;
-    var fp = function() { try { return m.findByProps.apply(m, arguments); } catch (_) { return null; } };
     var fs = function(n) { try { return m.findByStoreName(n); } catch (_) { return null; } };
+    var fp = function() { try { return m.findByProps.apply(m, arguments); } catch (_) { return null; } };
     UserStore = fs("UserStore");
-    RelationshipStore = fs("RelationshipStore");
-    if (!React || !ReactNative) { console.error("[UTZ] React/ReactNative missing"); return false; }
+    Dispatcher = fp("dispatch", "subscribe", "flushWaitQueue") || fp("_subscriptions", "subscribe");
+    if (!React || !ReactNative) { console.error("[UTZ] React/RN missing"); return false; }
     return true;
-  } catch (e) { console.error("[UTZ] loadModules error:", e); return false; }
+  } catch (e) { console.error("[UTZ] loadModules:", e); return false; }
+}
+
+function getLocale(uid) {
+  try { var u = UserStore && UserStore.getUser && UserStore.getUser(uid); return u && u.locale; }
+  catch (_) { return null; }
+}
+
+// ── Time pill UI ───────────────────────────────────────────────────────────────
+function makeTimePill(uid, compact) {
+  if (!React || !ReactNative) return null;
+  var iana = getUserTZ(uid) || guessTimezone(getLocale(uid));
+  if (!iana) return null;
+  var e = React.createElement;
+  var V = ReactNative.View;
+  var T = ReactNative.Text;
+  var timeStr = formatTime(iana);
+  var offset = getOffsetStr(iana);
+  if (compact) {
+    return e(V, { key: "utz", style: {
+      flexDirection: "row", alignItems: "center",
+      backgroundColor: "#5865f218", borderRadius: 999,
+      paddingHorizontal: 8, paddingVertical: 3, marginLeft: 6,
+      borderWidth: 1, borderColor: "#5865f235",
+    }},
+      e(T, { style: { fontSize: 12 } }, "\uD83D\uDD50 "),
+      e(T, { style: { color: "#b5bac1", fontSize: 12, fontWeight: "600" } },
+        timeStr + (offset ? "  " + offset : ""))
+    );
+  }
+  return e(V, { key: "utz", style: {
+    flexDirection: "row", alignItems: "center",
+    backgroundColor: "#5865f218", borderRadius: 999,
+    paddingHorizontal: 10, paddingVertical: 5,
+    marginLeft: 4, marginTop: 4,
+    borderWidth: 1, borderColor: "#5865f240",
+  }},
+    e(T, { style: { fontSize: 14 } }, "\uD83D\uDD50"),
+    e(T, { style: { color: "#c9cdfb", fontSize: 13, fontWeight: "700", marginLeft: 5 } }, timeStr),
+    offset && e(T, { style: { color: "#72767d", fontSize: 11, marginLeft: 5 } }, offset)
+  );
+}
+
+// ── Safe patch using correct Vendetta patcher.after(methodName, obj, fn) ───────
+function safePatch(methodName, obj, fn, label) {
+  if (!obj || typeof obj[methodName] !== "function") return false;
+  if (obj[methodName].__utz) return false;
+  try {
+    // Correct Vendetta signature: patcher.after(methodName, parent, callback)
+    var unpatch = vendetta.patcher.after(methodName, obj, function(args, res) {
+      return fn(args, res) || res;
+    });
+    obj[methodName].__utz = true;
+    _patches.push(function() { try { unpatch(); delete obj[methodName].__utz; } catch (_) {} });
+    console.log("[UTZ] patched: " + label);
+    return true;
+  } catch (_) {
+    // Fallback: direct monkey-patch (works if patcher API differs)
+    var orig = obj[methodName];
+    obj[methodName] = function() {
+      var res = orig.apply(this, arguments);
+      try { return fn(Array.prototype.slice.call(arguments), res) || res; } catch (_) { return res; }
+    };
+    obj[methodName].__utz = true;
+    _patches.push(function() { try { obj[methodName] = orig; } catch (_) {} });
+    console.log("[UTZ] monkey-patched: " + label);
+    return true;
+  }
+}
+
+// ── Extract userId from args[0] (component props) ─────────────────────────────
+function uidFromProps(props) {
+  if (!props) return null;
+  if (props.userId) return String(props.userId);
+  if (props.user && props.user.id) return String(props.user.id);
+  if (props.channel) {
+    if (props.channel.recipientId) return String(props.channel.recipientId);
+    if (props.channel.recipients && props.channel.recipients[0]) return String(props.channel.recipients[0]);
+  }
+  if (props.guildMember && props.guildMember.userId) return String(props.guildMember.userId);
+  if (props.member && props.member.userId) return String(props.member.userId);
+  if (props.profileContext && props.profileContext.userId) return String(props.profileContext.userId);
+  if (props.peekSheetConfig && props.peekSheetConfig.userId) return String(props.peekSheetConfig.userId);
+  if (props.route && props.route.params && props.route.params.userId) return String(props.route.params.userId);
+  return null;
+}
+
+// Append our pill into a React element's children list
+function appendPill(res, uid, compact) {
+  if (!res) return res;
+  var pill = makeTimePill(uid, compact);
+  if (!pill) return res;
+  try {
+    var kids = res.props && res.props.children;
+    if (kids == null) kids = [];
+    if (!Array.isArray(kids)) kids = [kids];
+    return React.cloneElement(res, {}, kids.concat(pill));
+  } catch (_) {
+    return React.createElement(
+      ReactNative.View,
+      { style: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" } },
+      res, pill
+    );
+  }
+}
+
+// ── Profile & DM patching ──────────────────────────────────────────────────────
+function patchProfiles() {
+  var m = vendetta.metro;
+  var fp = function() { try { return m.findByProps.apply(m, arguments); } catch (_) { return null; } };
+  var fd = function(n) { try { return m.findByDisplayName(n, false); } catch (_) { return null; } };
+
+  // Injector for profile components
+  function profileInjector(args, res) {
+    var uid = uidFromProps(args[0]);
+    if (!uid) return res;
+    return appendPill(res, uid, false);
+  }
+  // Injector for DM header (compact)
+  function dmInjector(args, res) {
+    var uid = uidFromProps(args[0]);
+    if (!uid) return res;
+    return appendPill(res, uid, true);
+  }
+
+  // ── 1. UserProfileSection — the reliable named export used by profile plugins ──
+  var sectionMod = fp("UserProfileSection");
+  if (sectionMod) {
+    ["UserProfileSection", "default"].forEach(function(k) {
+      safePatch(k, sectionMod, profileInjector, "UserProfileSection." + k);
+    });
+  }
+
+  // ── 2. Badge row — pill sits next to Nitro/HypeSquad badges ──────────────────
+  var badgeMod = fp("ProfileBadge") || fp("getBadges", "ProfileBadge") || fp("UserProfileBadgeList");
+  if (badgeMod) {
+    ["ProfileBadge", "UserProfileBadgeList", "BadgeList", "default"].forEach(function(k) {
+      safePatch(k, badgeMod, profileInjector, "badges." + k);
+    });
+  }
+
+  // ── 3. Display-name profile components ───────────────────────────────────────
+  ["ProfileBadges","UserProfileBadgeList","UserProfile","UserProfileBody",
+   "UserSheet","UserProfileSheetInner","GuildMemberProfile","GuildMemberProfileSheet",
+   "UserProfileSheet","ProfileBody"].forEach(function(name) {
+    var mod = fd(name);
+    if (!mod) return;
+    if (mod.default) safePatch("default", mod, profileInjector, name + ".default");
+    else if (typeof mod === "function") {
+      var w = { fn: mod }; safePatch("fn", w, profileInjector, name + " bare");
+    }
+  });
+
+  // ── 4. DM / channel header ───────────────────────────────────────────────────
+  ["DMUserHeader","DirectMessageHeader","PrivateChannelHeader","ChannelHeader"].forEach(function(key) {
+    var byProps = fp(key);
+    if (byProps) {
+      [key, "default"].forEach(function(k) { safePatch(k, byProps, dmInjector, "dm.props." + k); });
+    }
+    var byName = fd(key);
+    if (byName && byName.default) safePatch("default", byName, dmInjector, "dm.dn." + key);
+  });
+
+  // ── 5. GUARANTEED fallback: FluxDispatcher profile-fetch event ───────────────
+  // Fires every time Discord fetches/opens a user profile. Shows time as a
+  // brief notification-style toast so timezone info is ALWAYS visible.
+  if (Dispatcher) {
+    var onProfileFetch = function(data) {
+      try {
+        var uid = data && (data.userId || (data.user && data.user.id));
+        if (!uid) return;
+        var iana = getUserTZ(uid) || guessTimezone(getLocale(uid));
+        if (!iana) return;
+        var timeStr = formatTime(iana);
+        var offset = getOffsetStr(iana);
+        vendetta.ui.toasts.showToast(
+          "\uD83D\uDD50 " + timeStr + (offset ? "  " + offset : ""), 0
+        );
+      } catch (_) {}
+    };
+    try {
+      Dispatcher.subscribe("USER_PROFILE_FETCH_SUCCESS", onProfileFetch);
+      _patches.push(function() {
+        try { Dispatcher.unsubscribe("USER_PROFILE_FETCH_SUCCESS", onProfileFetch); } catch (_) {}
+      });
+      console.log("[UTZ] FluxDispatcher fallback active");
+    } catch (_) {}
+  }
 }
 
 // ── Settings UI ───────────────────────────────────────────────────────────────
 function SettingsPage() {
   var e = React.createElement;
   var RN = ReactNative;
-  var V = RN.View, T = RN.Text, TO = RN.TouchableOpacity,
-      SV = RN.ScrollView, TI = RN.TextInput;
+  var V = RN.View, T = RN.Text, TO = RN.TouchableOpacity, SV = RN.ScrollView, TI = RN.TextInput;
 
-  var _useState0 = React.useState(""); var search = _useState0[0]; var setSearch = _useState0[1];
-  var _useState1 = React.useState(null); var selectedUser = _useState1[0]; var setSelectedUser = _useState1[1];
-  var _useState2 = React.useState(null); var pickedTZ = _useState2[0]; var setPickedTZ = _useState2[1];
-  var _useState3 = React.useState(0); var tick = _useState3[0]; var setTick = _useState3[1];
-  var _useState4 = React.useState(""); var tzSearch = _useState4[0]; var setTZSearch = _useState4[1];
+  var s0 = React.useState(""); var search = s0[0]; var setSearch = s0[1];
+  var s1 = React.useState(null); var selectedUser = s1[0]; var setSelectedUser = s1[1];
+  var s2 = React.useState(null); var pickedTZ = s2[0]; var setPickedTZ = s2[1];
+  var s3 = React.useState(0); var tick = s3[0]; var setTick = s3[1];
+  var s4 = React.useState(""); var tzSearch = s4[0]; var setTZSearch = s4[1];
 
-  // Build known users list from storage
   var knownUsers = React.useMemo(function() {
     if (!stor || !stor.users) return [];
     return Object.keys(stor.users).map(function(uid) {
       var user = UserStore && UserStore.getUser && UserStore.getUser(uid);
-      return {
-        id: uid,
-        name: user ? (user.globalName || user.username || uid) : uid,
-        iana: stor.users[uid],
-      };
+      return { id: uid, name: user ? (user.globalName || user.username || uid) : uid, iana: stor.users[uid] };
     });
   }, [tick]);
 
   var filteredTZ = React.useMemo(function() {
     if (!tzSearch) return TIMEZONES;
     var q = tzSearch.toLowerCase();
-    return TIMEZONES.filter(function(t) {
-      return t.label.toLowerCase().includes(q) || t.iana.toLowerCase().includes(q);
-    });
+    return TIMEZONES.filter(function(t) { return t.label.toLowerCase().includes(q) || t.iana.toLowerCase().includes(q); });
   }, [tzSearch]);
 
   var S = {
@@ -197,353 +345,110 @@ function SettingsPage() {
     row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#ffffff10" },
     lbl: { color: "#e8e9ed", fontSize: 14, flex: 1 },
     sub2: { color: "#72767d", fontSize: 11, marginTop: 1 },
-    btn: { borderRadius: 8, paddingVertical: 7, paddingHorizontal: 14, alignItems: "center" },
     tzItem: { paddingVertical: 10, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: "#ffffff08" },
     tzLbl: { color: "#e8e9ed", fontSize: 13 },
     tzSub: { color: "#72767d", fontSize: 11, marginTop: 1 },
     selBg: { backgroundColor: "#5865f220", borderRadius: 6 },
-    badge: { backgroundColor: "#5865f230", borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
-    badgeTxt: { color: "#5865f2", fontSize: 11, fontWeight: "700" },
     del: { backgroundColor: "#da373c20", borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 },
     delTxt: { color: "#da373c", fontSize: 12, fontWeight: "700" },
     save: { backgroundColor: "#248046", borderRadius: 10, paddingVertical: 13, alignItems: "center", marginTop: 12 },
     saveTxt: { color: "#fff", fontWeight: "800", fontSize: 15 },
     card: { backgroundColor: "#2b2d31", borderRadius: 10, padding: 12, marginBottom: 8 },
     uid: { color: "#9ea3ac", fontSize: 10, marginTop: 2 },
+    loadBtn: { backgroundColor: "#5865f2", borderRadius: 8, paddingVertical: 9, paddingHorizontal: 14, marginBottom: 10 },
   };
 
   function UserCard(u) {
-    var isSelected = selectedUser && selectedUser.id === u.id;
-    return e(TO, {
-      key: u.id,
-      style: [S.card, isSelected && { borderWidth: 1, borderColor: "#5865f2" }],
-      onPress: function() { setSelectedUser(isSelected ? null : u); setPickedTZ(u.iana); setTick(function(t){return t;}); }
+    return e(TO, { key: u.id, style: S.card,
+      onPress: function() { setSelectedUser(u); setPickedTZ(u.iana); }
     },
       e(V, { style: S.row },
         e(V, { style: { flex: 1 } },
-          e(T, { style: S.lbl }, "👤 " + u.name),
+          e(T, { style: S.lbl }, "\uD83D\uDC64 " + u.name),
           e(T, { style: S.uid }, u.id),
-          e(T, { style: [S.sub2, { marginTop: 4 }] }, "🕐 " + formatTime(u.iana) + "   —   " + getOffsetLabel(u.iana))
+          e(T, { style: [S.sub2, { marginTop: 4 }] }, "\uD83D\uDD50 " + formatTime(u.iana) + "   \u2014   " + getOffsetStr(u.iana))
         ),
-        e(TO, { style: S.del, onPress: function() { clearUserTZ(u.id); setTick(function(t){return t+1;}); } },
-          e(T, { style: S.delTxt }, "✕")
+        e(TO, { style: S.del, onPress: function() { clearUserTZ(u.id); setTick(function(t) { return t + 1; }); } },
+          e(T, { style: S.delTxt }, "\u2715")
         )
       )
     );
   }
 
   return e(SV, { style: S.wrap },
-    e(T, { style: S.hdr }, "🌍  UserTimezone"),
-    e(T, { style: S.sub }, "Set timezone per user • auto-detects from locale"),
+    e(T, { style: S.hdr }, "\uD83C\uDF0D  UserTimezone"),
+    e(T, { style: S.sub }, "Assign timezones per user \u2022 auto-detects from locale"),
 
-    // ── Add by User ID ──
     e(T, { style: S.sec }, "Assign Timezone to User"),
-    e(TI, {
-      style: S.input,
-      placeholder: "Discord User ID (e.g. 123456789012345678)",
-      placeholderTextColor: "#555",
-      value: search,
-      onChangeText: setSearch,
-      keyboardType: "numeric",
-    }),
-    search.length > 10 && e(TO, {
-      style: { backgroundColor: "#5865f2", borderRadius: 8, paddingVertical: 9, paddingHorizontal: 14, marginBottom: 10 },
-      onPress: function() {
-        var user = UserStore && UserStore.getUser && UserStore.getUser(search.trim());
-        var name = user ? (user.globalName || user.username || search.trim()) : search.trim();
-        var existingTZ = getUserTZ(search.trim());
-        var guessed = user ? guessTimezoneFromLocale(user.locale) : null;
-        setSelectedUser({ id: search.trim(), name: name, iana: existingTZ || guessed });
-        setPickedTZ(existingTZ || guessed);
-      }
-    }, e(T, { style: { color: "#fff", fontWeight: "700" } }, "Load User →")),
+    e(TI, { style: S.input, placeholder: "Discord User ID  (e.g. 123456789012345678)",
+      placeholderTextColor: "#555", value: search, onChangeText: setSearch, keyboardType: "numeric" }),
 
-    // ── TZ Picker (shown when user selected) ──
+    search.length > 10 && e(TO, { style: S.loadBtn, onPress: function() {
+      var user = UserStore && UserStore.getUser && UserStore.getUser(search.trim());
+      var name = user ? (user.globalName || user.username || search.trim()) : search.trim();
+      var existing = getUserTZ(search.trim());
+      var guessed = user ? guessTimezone(user.locale) : null;
+      setSelectedUser({ id: search.trim(), name: name, iana: existing || guessed });
+      setPickedTZ(existing || guessed);
+    }}, e(T, { style: { color: "#fff", fontWeight: "700" } }, "Load User \u2192")),
+
     selectedUser && e(V, { style: { backgroundColor: "#2b2d31", borderRadius: 10, padding: 12, marginBottom: 10 } },
       e(T, { style: [S.sec, { marginTop: 0 }] }, "Timezone for " + selectedUser.name),
-      e(TI, {
-        style: [S.input, { marginTop: 6 }],
-        placeholder: "Search timezone…",
-        placeholderTextColor: "#555",
-        value: tzSearch,
-        onChangeText: setTZSearch,
-      }),
+      e(TI, { style: [S.input, { marginTop: 6 }], placeholder: "Search timezone\u2026",
+        placeholderTextColor: "#555", value: tzSearch, onChangeText: setTZSearch }),
       e(V, { style: { maxHeight: 220 } },
         e(SV, { nestedScrollEnabled: true },
           filteredTZ.map(function(tz) {
             var isSel = pickedTZ === tz.iana;
-            return e(TO, {
-              key: tz.iana,
-              style: [S.tzItem, isSel && S.selBg],
+            return e(TO, { key: tz.iana, style: [S.tzItem, isSel && S.selBg],
               onPress: function() { setPickedTZ(tz.iana); }
             },
               e(T, { style: [S.tzLbl, isSel && { color: "#5865f2", fontWeight: "700" }] },
-                (isSel ? "✓  " : "    ") + tz.label),
+                (isSel ? "\u2713  " : "    ") + tz.label),
               e(T, { style: S.tzSub }, tz.iana)
             );
           })
         )
       ),
       pickedTZ && e(T, { style: { color: "#57f287", fontSize: 12, marginTop: 8 } },
-        "Preview: 🕐 " + formatTime(pickedTZ)),
+        "Preview: \uD83D\uDD50 " + formatTime(pickedTZ)),
       e(TO, { style: S.save, onPress: function() {
         if (selectedUser && pickedTZ) {
           setUserTZ(selectedUser.id, pickedTZ);
-          setTick(function(t){return t+1;});
+          setTick(function(t) { return t + 1; });
           setSelectedUser(null); setSearch(""); setTZSearch(""); setPickedTZ(null);
-          try { vendetta.ui.toasts.showToast("✅ Timezone saved for " + selectedUser.name, 1); } catch(_){}
+          try { vendetta.ui.toasts.showToast("\u2705 Timezone saved!", 1); } catch (_) {}
         }
-      }},
-        e(T, { style: S.saveTxt }, "💾  Save Timezone")
-      )
+      }}, e(T, { style: S.saveTxt }, "\uD83D\uDCBE  Save Timezone"))
     ),
 
-    // ── Saved users ──
     knownUsers.length > 0 && e(T, { style: S.sec }, "Saved Users (" + knownUsers.length + ")"),
     knownUsers.map(UserCard),
-
     knownUsers.length === 0 && !selectedUser && e(T, {
       style: { color: "#72767d", textAlign: "center", marginTop: 32, fontSize: 13 }
     }, "No timezones saved yet.\nEnter a User ID above to get started."),
-
     e(V, { style: { height: 40 } })
   );
 }
 
-// ── extractLocale / extractUserId ────────────────────────────────────────────
-function extractLocale(userId) {
-  try {
-    var user = UserStore && UserStore.getUser && UserStore.getUser(userId);
-    return user && user.locale;
-  } catch (_) { return null; }
-}
-
-function extractUid(props) {
-  if (!props) return null;
-  if (props.userId) return String(props.userId);
-  if (props.user && props.user.id) return String(props.user.id);
-  if (props.channel) {
-    if (props.channel.recipientId) return String(props.channel.recipientId);
-    if (props.channel.recipients && props.channel.recipients[0]) return String(props.channel.recipients[0]);
-  }
-  if (props.guildMember && props.guildMember.userId) return String(props.guildMember.userId);
-  if (props.member && props.member.userId) return String(props.member.userId);
-  if (props.profileContext && props.profileContext.userId) return String(props.profileContext.userId);
-  return null;
-}
-
-// ── Time pill element (badge-style tag) ───────────────────────────────────────
-function makeTimePill(uid) {
-  if (!React || !ReactNative) return null;
-  var iana = getUserTZ(uid) || guessTimezoneFromLocale(extractLocale(uid));
-  if (!iana) return null;
-  var e = React.createElement;
-  var V = ReactNative.View;
-  var T = ReactNative.Text;
-  var timeStr = formatTime(iana);
-  var entry = TIMEZONES.find(function(t) { return t.iana === iana; });
-  var offset = entry ? entry.label.split("  ")[0].trim() : "";
-  return e(V, {
-    key: "utz_pill",
-    style: {
-      flexDirection: "row", alignItems: "center",
-      backgroundColor: "#5865f222",
-      borderRadius: 999,
-      paddingHorizontal: 9, paddingVertical: 4,
-      marginLeft: 6, marginTop: 2,
-      borderWidth: 1, borderColor: "#5865f240",
-    }
-  },
-    e(T, { style: { fontSize: 13 } }, "\uD83D\uDD50"),
-    e(T, { style: { color: "#c9cdfb", fontSize: 12, fontWeight: "700", marginLeft: 4 } }, timeStr),
-    offset && e(T, { style: { color: "#72767d", fontSize: 11, marginLeft: 4 } }, offset)
-  );
-}
-
-function makeCompactPill(uid) {
-  if (!React || !ReactNative) return null;
-  var iana = getUserTZ(uid) || guessTimezoneFromLocale(extractLocale(uid));
-  if (!iana) return null;
-  var e = React.createElement;
-  var V = ReactNative.View;
-  var T = ReactNative.Text;
-  var timeStr = formatTime(iana);
-  var entry = TIMEZONES.find(function(t) { return t.iana === iana; });
-  var offset = entry ? entry.label.split("  ")[0].trim() : "";
-  return e(V, {
-    key: "utz_compact",
-    style: {
-      flexDirection: "row", alignItems: "center",
-      backgroundColor: "#5865f218",
-      borderRadius: 999,
-      paddingHorizontal: 7, paddingVertical: 2,
-      marginLeft: 6,
-      borderWidth: 1, borderColor: "#5865f230",
-    }
-  },
-    e(T, { style: { fontSize: 11 } }, "\uD83D\uDD50 "),
-    e(T, { style: { color: "#9ea3ac", fontSize: 11, fontWeight: "600" } },
-      timeStr + (offset ? "  " + offset : "")
-    )
-  );
-}
-
-// ── Direct monkey-patch helper (no patcher API — works on all Vendetta versions)
-function monkeyPatch(mod, key, wrapper, label) {
-  if (!mod || typeof mod[key] !== "function") return false;
-  if (mod[key].__utz_patched) return false;
-  var orig = mod[key];
-  mod[key] = function() {
-    var result = orig.apply(this, arguments);
-    try { return wrapper(Array.prototype.slice.call(arguments), result); }
-    catch (_) { return result; }
-  };
-  mod[key].__utz_patched = true;
-  _patches.push(function() { mod[key] = orig; delete orig.__utz_patched; });
-  console.log("[UTZ] ✓ patched " + label);
-  return true;
-}
-
-// ── Badge-row injector: appends pill as sibling inside the badge container ─────
-function wrapBadgeRow(args, res) {
-  if (!res) return res;
-  var uid = extractUid(args[0]);
-  if (!uid) return res;
-  var pill = makeTimePill(uid);
-  if (!pill) return res;
-  // Prefer cloning the existing element to keep its style intact
-  try {
-    var kids = res.props && res.props.children;
-    if (kids === undefined || kids === null) kids = [];
-    if (!Array.isArray(kids)) kids = [kids];
-    return React.cloneElement(res, {}, kids.concat([pill]));
-  } catch (_) {
-    return React.createElement(
-      ReactNative.View,
-      { style: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" } },
-      res, pill
-    );
-  }
-}
-
-// ── DM-header injector ─────────────────────────────────────────────────────────
-function wrapDMHeader(args, res) {
-  if (!res) return res;
-  var uid = extractUid(args[0]);
-  if (!uid) return res;
-  var pill = makeCompactPill(uid);
-  if (!pill) return res;
-  try {
-    var kids = res.props && res.props.children;
-    if (kids === undefined || kids === null) kids = [];
-    if (!Array.isArray(kids)) kids = [kids];
-    return React.cloneElement(res, {}, kids.concat([pill]));
-  } catch (_) {
-    return React.createElement(
-      ReactNative.View,
-      { style: { flexDirection: "row", alignItems: "center", flex: 1 } },
-      res, pill
-    );
-  }
-}
-
-
-
-function patchProfiles() {
-  var m = vendetta.metro;
-  var fp = function() { try { return m.findByProps.apply(m, arguments); } catch(_) { return null; } };
-  var fd = function(n) { try { return m.findByDisplayName(n, false); } catch(_) { return null; } };
-
-  // ── 1. Profile badge row ────────────────────────────────────────────────────
-  // The badge row renders Nitro, HypeSquad, etc. We append our pill here.
-  var badgeMod = fp("ProfileBadge") || fp("getBadges", "ProfileBadge") || fp("UserProfileBadgeList");
-  if (badgeMod) {
-    ["ProfileBadge", "UserProfileBadgeList", "BadgeList", "default"].forEach(function(key) {
-      monkeyPatch(badgeMod, key, wrapBadgeRow, "badgeMod." + key);
-    });
-  }
-  // Also try by display name
-  ["ProfileBadges", "UserProfileBadgeList", "BadgeList"].forEach(function(name) {
-    var mod = fd(name);
-    if (mod && mod.default) monkeyPatch(mod, "default", wrapBadgeRow, name + ".default");
-    else if (typeof mod === "function") { var w = {fn:mod}; monkeyPatch(w, "fn", wrapBadgeRow, name); }
-  });
-
-  // ── 2. Profile body / sheet (fallback full-profile patch) ───────────────────
-  var bodyMod = fp("UserProfileSection", "ProfileBadge") || fp("UserProfileSection");
-  if (bodyMod) {
-    ["UserProfileSection", "ProfileBody", "default"].forEach(function(key) {
-      monkeyPatch(bodyMod, key, wrapBadgeRow, "bodyMod." + key);
-    });
-  }
-  ["UserProfile", "UserProfileBody", "UserSheet", "UserProfileSheetInner",
-   "GuildMemberProfile", "GuildMemberProfileSheet", "UserProfileSheet"].forEach(function(name) {
-    var mod = fd(name);
-    if (mod && mod.default) monkeyPatch(mod, "default", wrapBadgeRow, name + ".default");
-  });
-
-  // ── 3. DM channel header ────────────────────────────────────────────────────
-  var dmKeys = ["DMUserHeader", "DirectMessageHeader", "PrivateChannelHeader"];
-  dmKeys.forEach(function(key) {
-    // findByProps
-    var mod = fp(key);
-    if (mod) {
-      [key, "default"].forEach(function(k) {
-        monkeyPatch(mod, k, wrapDMHeader, "dm." + k);
-      });
-    }
-    // findByDisplayName
-    var dmod = fd(key);
-    if (dmod && dmod.default) monkeyPatch(dmod, "default", wrapDMHeader, key + "_dn");
-  });
-  // Channel header (covers DMs on some builds)
-  var chanHdr = fp("ChannelHeader") || fp("HeaderBar", "ChannelHeader");
-  if (chanHdr) {
-    ["ChannelHeader", "HeaderBar", "default"].forEach(function(k) {
-      monkeyPatch(chanHdr, k, wrapDMHeader, "chanHdr." + k);
-    });
-  }
-}
-
-// (extractLocale + extractUid + wrappers defined above)
-
-// ── Ticker: refresh live clock every 60s ──────────────────────────────────────
-var _tickerInterval = null;
-function startTicker() {
-  _tickerInterval = setInterval(function() {
-    // Force any mounted components to re-render by dispatching a harmless event
-    try {
-      var d = vendetta.metro.findByProps("dispatch", "subscribe", "flushWaitQueue");
-      if (d) d.dispatch({ type: "UTZ_TICK" });
-    } catch (_) {}
-  }, 60000);
-}
-function stopTicker() {
-  if (_tickerInterval) { clearInterval(_tickerInterval); _tickerInterval = null; }
-}
-
-// ── Plugin exports ─────────────────────────────────────────────────────────────
+// ── Plugin lifecycle ───────────────────────────────────────────────────────────
 var _unregSection = null;
 
 function onLoad() {
   initStorage();
   if (!loadModules()) return;
   patchProfiles();
-  startTicker();
 
   try {
     var reg = vendetta.ui.settings && vendetta.ui.settings.registerSection;
-    if (typeof reg === "function") {
-      _unregSection = reg({ name: "UserTimezone", render: SettingsPage });
-    }
-  } catch (e) { console.warn("[UTZ] registerSection failed:", e); }
+    if (typeof reg === "function") _unregSection = reg({ name: "UserTimezone", render: SettingsPage });
+  } catch (e) { console.warn("[UTZ] registerSection:", e); }
 
-  try { vendetta.ui.toasts.showToast("🌍 UserTimezone loaded", 0); } catch (_) {}
-  console.log("[UTZ] UserTimezone loaded");
+  try { vendetta.ui.toasts.showToast("\uD83C\uDF0D UserTimezone loaded", 0); } catch (_) {}
+  console.log("[UTZ] loaded");
 }
 
 function onUnload() {
-  stopTicker();
   _patches.forEach(function(p) { try { p(); } catch (_) {} });
   _patches = [];
   try { if (typeof _unregSection === "function") _unregSection(); } catch (_) {}
