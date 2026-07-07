@@ -163,29 +163,30 @@ function makeTimePill(uid, compact) {
   );
 }
 
-// ── Safe patch using correct Vendetta patcher.after(methodName, obj, fn) ───────
-function safePatch(methodName, obj, fn, label) {
+// ── patcher.instead — matches reference plugin pattern exactly ────────────────
+// Reference: patcher.instead('locale', moment, (args, origFunc) => { ... })
+function patchInstead(methodName, obj, injector, label) {
   if (!obj || typeof obj[methodName] !== "function") return false;
   if (obj[methodName].__utz) return false;
   try {
-    // Correct Vendetta signature: patcher.after(methodName, parent, callback)
-    var unpatch = vendetta.patcher.after(methodName, obj, function(args, res) {
-      return fn(args, res) || res;
+    var unpatch = vendetta.patcher.instead(methodName, obj, function(args, origFunc) {
+      return injector(args, origFunc);
     });
     obj[methodName].__utz = true;
     _patches.push(function() { try { unpatch(); delete obj[methodName].__utz; } catch (_) {} });
-    console.log("[UTZ] patched: " + label);
+    console.log("[UTZ] instead: " + label);
     return true;
   } catch (_) {
-    // Fallback: direct monkey-patch (works if patcher API differs)
+    // Monkey-patch fallback if patcher.instead unavailable
     var orig = obj[methodName];
     obj[methodName] = function() {
-      var res = orig.apply(this, arguments);
-      try { return fn(Array.prototype.slice.call(arguments), res) || res; } catch (_) { return res; }
+      var result = orig.apply(this, arguments);
+      try { return injector(Array.prototype.slice.call(arguments), orig) || result; }
+      catch (_) { return result; }
     };
     obj[methodName].__utz = true;
     _patches.push(function() { try { obj[methodName] = orig; } catch (_) {} });
-    console.log("[UTZ] monkey-patched: " + label);
+    console.log("[UTZ] monkey fallback: " + label);
     return true;
   }
 }
@@ -232,55 +233,51 @@ function patchProfiles() {
   var fp = function() { try { return m.findByProps.apply(m, arguments); } catch (_) { return null; } };
   var fd = function(n) { try { return m.findByDisplayName(n, false); } catch (_) { return null; } };
 
-  // Injector for profile components
-  function profileInjector(args, res) {
+  // Profile injector: call origFunc first (like reference calls origFunc()), then append pill
+  function profileInjector(args, origFunc) {
+    var res = origFunc.apply(null, args);
     var uid = uidFromProps(args[0]);
     if (!uid) return res;
     return appendPill(res, uid, false);
   }
-  // Injector for DM header (compact)
-  function dmInjector(args, res) {
+  // DM header injector: compact pill
+  function dmInjector(args, origFunc) {
+    var res = origFunc.apply(null, args);
     var uid = uidFromProps(args[0]);
     if (!uid) return res;
     return appendPill(res, uid, true);
   }
 
-  // ── 1. UserProfileSection — the reliable named export used by profile plugins ──
+  // ── 1. UserProfileSection (named export — most reliable) ─────────────────────
   var sectionMod = fp("UserProfileSection");
   if (sectionMod) {
     ["UserProfileSection", "default"].forEach(function(k) {
-      safePatch(k, sectionMod, profileInjector, "UserProfileSection." + k);
+      patchInstead(k, sectionMod, profileInjector, "UserProfileSection." + k);
     });
   }
 
-  // ── 2. Badge row — pill sits next to Nitro/HypeSquad badges ──────────────────
-  var badgeMod = fp("ProfileBadge") || fp("getBadges", "ProfileBadge") || fp("UserProfileBadgeList");
+  // ── 2. Badge row ──────────────────────────────────────────────────────────────
+  var badgeMod = fp("ProfileBadge") || fp("UserProfileBadgeList");
   if (badgeMod) {
     ["ProfileBadge", "UserProfileBadgeList", "BadgeList", "default"].forEach(function(k) {
-      safePatch(k, badgeMod, profileInjector, "badges." + k);
+      patchInstead(k, badgeMod, profileInjector, "badge." + k);
     });
   }
 
   // ── 3. Display-name profile components ───────────────────────────────────────
   ["ProfileBadges","UserProfileBadgeList","UserProfile","UserProfileBody",
-   "UserSheet","UserProfileSheetInner","GuildMemberProfile","GuildMemberProfileSheet",
-   "UserProfileSheet","ProfileBody"].forEach(function(name) {
+   "UserSheet","UserProfileSheetInner","GuildMemberProfile",
+   "GuildMemberProfileSheet","UserProfileSheet","ProfileBody"].forEach(function(name) {
     var mod = fd(name);
-    if (!mod) return;
-    if (mod.default) safePatch("default", mod, profileInjector, name + ".default");
-    else if (typeof mod === "function") {
-      var w = { fn: mod }; safePatch("fn", w, profileInjector, name + " bare");
-    }
+    if (mod && mod.default) patchInstead("default", mod, profileInjector, name);
   });
 
-  // ── 4. DM / channel header ───────────────────────────────────────────────────
+  // ── 4. DM / channel header ────────────────────────────────────────────────────
   ["DMUserHeader","DirectMessageHeader","PrivateChannelHeader","ChannelHeader"].forEach(function(key) {
-    var byProps = fp(key);
-    if (byProps) {
-      [key, "default"].forEach(function(k) { safePatch(k, byProps, dmInjector, "dm.props." + k); });
-    }
-    var byName = fd(key);
-    if (byName && byName.default) safePatch("default", byName, dmInjector, "dm.dn." + key);
+    var pm = fp(key);
+    if (pm) { [key, "default"].forEach(function(k) { patchInstead(k, pm, dmInjector, "dm."+k); }); }
+    var dm = fd(key);
+    if (dm && dm.default) patchInstead("default", dm, dmInjector, key+".dn");
   });
 
   // ── 5. GUARANTEED fallback: FluxDispatcher profile-fetch event ───────────────
