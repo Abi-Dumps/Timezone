@@ -154,67 +154,6 @@ function loadModules() {
   } catch (e) { console.error("[UTZ] loadModules error:", e); return false; }
 }
 
-// ── Build time badge element ───────────────────────────────────────────────────
-function makeTimeBadge(userId, userLocale, compact) {
-  if (!React || !ReactNative) return null;
-  var e = React.createElement;
-  var T = ReactNative.Text;
-  var V = ReactNative.View;
-
-  var iana = getUserTZ(userId) || guessTimezoneFromLocale(userLocale);
-  if (!iana) return null;
-
-  var timeStr = formatTime(iana);
-  var label = getOffsetLabel(iana);
-
-  if (compact) {
-    // DM header: small inline badge
-    return e(V, {
-      style: {
-        flexDirection: "row", alignItems: "center",
-        backgroundColor: "#5865f215", borderRadius: 6,
-        paddingHorizontal: 7, paddingVertical: 2, marginLeft: 6,
-      }
-    },
-      e(T, { style: { color: "#b5bac1", fontSize: 11, fontWeight: "600" } }, "🕐 " + timeStr)
-    );
-  }
-
-  // Profile card: larger block
-  return e(V, {
-    style: {
-      backgroundColor: "#1e1f22", borderRadius: 10,
-      padding: 12, marginTop: 10, marginHorizontal: 16,
-      borderLeftWidth: 3, borderLeftColor: "#5865f2",
-    }
-  },
-    e(T, { style: { color: "#5865f2", fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 4 } },
-      "⏱  LOCAL TIME"),
-    e(T, { style: { color: "#e8e9ed", fontSize: 20, fontWeight: "800" } }, timeStr),
-    e(T, { style: { color: "#9ea3ac", fontSize: 11, marginTop: 2 } }, label)
-  );
-}
-
-// ── Timezone picker modal ──────────────────────────────────────────────────────
-function showTZPicker(userId, userName, currentIana, onSave) {
-  if (!React || !ReactNative) return;
-  var e = React.createElement;
-  var RN = ReactNative;
-
-  // Simple ActionSheet-style approach using Alert + custom modal via Vendetta UI
-  // We'll inject a floating overlay via the Vendetta UI layer
-  var ui = vendetta.ui;
-
-  // Build a simple alert with a text explanation, then open the settings page
-  // where the user can pick. We use a toast to guide them.
-  try {
-    ui.toasts && ui.toasts.showToast(
-      "Open UserTimezone settings to change " + (userName || "user") + "'s timezone.",
-      0
-    );
-  } catch (_) {}
-}
-
 // ── Settings UI ───────────────────────────────────────────────────────────────
 function SettingsPage() {
   var e = React.createElement;
@@ -371,127 +310,7 @@ function SettingsPage() {
   );
 }
 
-// ── Profile injection via after-patch ─────────────────────────────────────────
-function tryPatch(tag, mod, method, compact) {
-  try {
-    var after = vendetta.patcher && vendetta.patcher.after;
-    if (!after || !mod || typeof mod[method] !== "function") return;
-    var p = after(tag, mod, method, function(args, res) {
-      return injectTimezone(args, res, compact);
-    });
-    if (p) _patches.push(p);
-    console.log("[UTZ] patched " + tag);
-  } catch (e) { console.warn("[UTZ] patch failed for " + tag + ":", e); }
-}
-
-function patchProfiles() {
-  try {
-    var m = vendetta.metro;
-    var after = vendetta.patcher && vendetta.patcher.after;
-    if (!after) { console.warn("[UTZ] vendetta.patcher.after not available"); return; }
-
-    // ── Profile popup / sheet ── try many known display names
-    var profileNames = [
-      "UserProfile", "UserProfileBody", "UserSheet", "UserProfileSheetInner",
-      "ProfileBody", "UserProfileOverviewContextProvider", "UserProfileOverview",
-      "UserProfileHeader", "UserProfileActions",
-    ];
-    profileNames.forEach(function(name) {
-      try {
-        var mod = m.findByDisplayName && m.findByDisplayName(name, false);
-        if (mod && mod.default) tryPatch(name + "_UTZ", mod, "default", false);
-        else if (mod && typeof mod === "function") {
-          // wrap bare function
-          var wrapped = { fn: mod };
-          tryPatch(name + "_UTZ", wrapped, "fn", false);
-        }
-      } catch (_) {}
-    });
-
-    // ── findByProps fallbacks ──
-    var propSets = [
-      ["UserProfileSection", "ProfileBadge"],
-      ["UserProfileSection"],
-      ["renderUserProfile"],
-      ["openUserProfile", "UserProfileBody"],
-    ];
-    propSets.forEach(function(props) {
-      try {
-        var mod = m.findByProps && m.findByProps.apply(m, props);
-        if (!mod) return;
-        ["UserProfileSection", "renderUserProfile", "ProfileBody", "default"].forEach(function(key) {
-          if (mod[key] && typeof mod[key] === "function") {
-            tryPatch("Props_" + props[0] + "_" + key + "_UTZ", mod, key, false);
-          }
-        });
-      } catch (_) {}
-    });
-
-    // ── DM header ── multiple known prop shapes
-    var dmPropSets = [
-      ["DMUserHeader", "DirectMessageHeader"],
-      ["DMUserHeader"],
-      ["DirectMessageHeader"],
-      ["ChannelHeader", "DMChannel"],
-    ];
-    dmPropSets.forEach(function(props) {
-      try {
-        var mod = m.findByProps && m.findByProps.apply(m, props);
-        if (!mod) return;
-        ["DMUserHeader", "DirectMessageHeader", "ChannelHeader", "default"].forEach(function(key) {
-          if (mod[key] && typeof mod[key] === "function") {
-            tryPatch("DM_" + key + "_UTZ", mod, key, true);
-          }
-        });
-      } catch (_) {}
-    });
-
-    // ── DM header display name ──
-    ["DMUserHeader", "DirectMessageHeader", "ChannelHeader"].forEach(function(name) {
-      try {
-        var mod = m.findByDisplayName && m.findByDisplayName(name, false);
-        if (mod && mod.default) tryPatch(name + "_compact_UTZ", mod, "default", true);
-      } catch (_) {}
-    });
-
-    // ── Server member profile (GuildMemberProfile) ──
-    var memberNames = [
-      "GuildMemberProfile", "GuildMemberProfileSheet",
-      "MemberProfile", "UserProfileSheet",
-    ];
-    memberNames.forEach(function(name) {
-      try {
-        var mod = m.findByDisplayName && m.findByDisplayName(name, false);
-        if (mod && mod.default) tryPatch(name + "_UTZ", mod, "default", false);
-      } catch (_) {}
-    });
-
-  } catch (e) { console.warn("[UTZ] patchProfiles error:", e); }
-}
-
-function extractUserId(args) {
-  try {
-    if (!args || !args[0]) return null;
-    var p = args[0];
-    // Direct props
-    if (p.userId) return p.userId;
-    if (p.user && p.user.id) return p.user.id;
-    // DM channel shapes
-    if (p.channel) {
-      if (p.channel.recipientId) return p.channel.recipientId;
-      if (p.channel.recipients && p.channel.recipients[0]) return p.channel.recipients[0];
-    }
-    // Guild member shapes
-    if (p.guildMember && p.guildMember.userId) return p.guildMember.userId;
-    if (p.member && p.member.userId) return p.member.userId;
-    // Nested context / profile sheet
-    if (p.profileContext && p.profileContext.userId) return p.profileContext.userId;
-    if (p.context && p.context.userId) return p.context.userId;
-    if (p.peekSheetConfig && p.peekSheetConfig.userId) return p.peekSheetConfig.userId;
-  } catch (_) {}
-  return null;
-}
-
+// ── extractLocale / extractUserId ────────────────────────────────────────────
 function extractLocale(userId) {
   try {
     var user = UserStore && UserStore.getUser && UserStore.getUser(userId);
@@ -499,24 +318,194 @@ function extractLocale(userId) {
   } catch (_) { return null; }
 }
 
-function injectTimezone(args, res, compact) {
-  try {
-    if (!res) return res;
-    var uid = extractUserId(args);
-    if (!uid) return res;
-
-    var iana = getUserTZ(uid) || guessTimezoneFromLocale(extractLocale(uid));
-    if (!iana) return res;
-
-    var badge = makeTimeBadge(uid, extractLocale(uid), compact);
-    if (!badge) return res;
-
-    // Clone the React element and append badge as extra child
-    var e = React.createElement;
-    var V = ReactNative.View;
-    return e(V, { style: { flex: 1 } }, res, badge);
-  } catch (_) { return res; }
+function extractUid(props) {
+  if (!props) return null;
+  if (props.userId) return String(props.userId);
+  if (props.user && props.user.id) return String(props.user.id);
+  if (props.channel) {
+    if (props.channel.recipientId) return String(props.channel.recipientId);
+    if (props.channel.recipients && props.channel.recipients[0]) return String(props.channel.recipients[0]);
+  }
+  if (props.guildMember && props.guildMember.userId) return String(props.guildMember.userId);
+  if (props.member && props.member.userId) return String(props.member.userId);
+  if (props.profileContext && props.profileContext.userId) return String(props.profileContext.userId);
+  return null;
 }
+
+// ── Time pill element (badge-style tag) ───────────────────────────────────────
+function makeTimePill(uid) {
+  if (!React || !ReactNative) return null;
+  var iana = getUserTZ(uid) || guessTimezoneFromLocale(extractLocale(uid));
+  if (!iana) return null;
+  var e = React.createElement;
+  var V = ReactNative.View;
+  var T = ReactNative.Text;
+  var timeStr = formatTime(iana);
+  var entry = TIMEZONES.find(function(t) { return t.iana === iana; });
+  var offset = entry ? entry.label.split("  ")[0].trim() : "";
+  return e(V, {
+    key: "utz_pill",
+    style: {
+      flexDirection: "row", alignItems: "center",
+      backgroundColor: "#5865f222",
+      borderRadius: 999,
+      paddingHorizontal: 9, paddingVertical: 4,
+      marginLeft: 6, marginTop: 2,
+      borderWidth: 1, borderColor: "#5865f240",
+    }
+  },
+    e(T, { style: { fontSize: 13 } }, "\uD83D\uDD50"),
+    e(T, { style: { color: "#c9cdfb", fontSize: 12, fontWeight: "700", marginLeft: 4 } }, timeStr),
+    offset && e(T, { style: { color: "#72767d", fontSize: 11, marginLeft: 4 } }, offset)
+  );
+}
+
+function makeCompactPill(uid) {
+  if (!React || !ReactNative) return null;
+  var iana = getUserTZ(uid) || guessTimezoneFromLocale(extractLocale(uid));
+  if (!iana) return null;
+  var e = React.createElement;
+  var V = ReactNative.View;
+  var T = ReactNative.Text;
+  var timeStr = formatTime(iana);
+  var entry = TIMEZONES.find(function(t) { return t.iana === iana; });
+  var offset = entry ? entry.label.split("  ")[0].trim() : "";
+  return e(V, {
+    key: "utz_compact",
+    style: {
+      flexDirection: "row", alignItems: "center",
+      backgroundColor: "#5865f218",
+      borderRadius: 999,
+      paddingHorizontal: 7, paddingVertical: 2,
+      marginLeft: 6,
+      borderWidth: 1, borderColor: "#5865f230",
+    }
+  },
+    e(T, { style: { fontSize: 11 } }, "\uD83D\uDD50 "),
+    e(T, { style: { color: "#9ea3ac", fontSize: 11, fontWeight: "600" } },
+      timeStr + (offset ? "  " + offset : "")
+    )
+  );
+}
+
+// ── Direct monkey-patch helper (no patcher API — works on all Vendetta versions)
+function monkeyPatch(mod, key, wrapper, label) {
+  if (!mod || typeof mod[key] !== "function") return false;
+  if (mod[key].__utz_patched) return false;
+  var orig = mod[key];
+  mod[key] = function() {
+    var result = orig.apply(this, arguments);
+    try { return wrapper(Array.prototype.slice.call(arguments), result); }
+    catch (_) { return result; }
+  };
+  mod[key].__utz_patched = true;
+  _patches.push(function() { mod[key] = orig; delete orig.__utz_patched; });
+  console.log("[UTZ] ✓ patched " + label);
+  return true;
+}
+
+// ── Badge-row injector: appends pill as sibling inside the badge container ─────
+function wrapBadgeRow(args, res) {
+  if (!res) return res;
+  var uid = extractUid(args[0]);
+  if (!uid) return res;
+  var pill = makeTimePill(uid);
+  if (!pill) return res;
+  // Prefer cloning the existing element to keep its style intact
+  try {
+    var kids = res.props && res.props.children;
+    if (kids === undefined || kids === null) kids = [];
+    if (!Array.isArray(kids)) kids = [kids];
+    return React.cloneElement(res, {}, kids.concat([pill]));
+  } catch (_) {
+    return React.createElement(
+      ReactNative.View,
+      { style: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" } },
+      res, pill
+    );
+  }
+}
+
+// ── DM-header injector ─────────────────────────────────────────────────────────
+function wrapDMHeader(args, res) {
+  if (!res) return res;
+  var uid = extractUid(args[0]);
+  if (!uid) return res;
+  var pill = makeCompactPill(uid);
+  if (!pill) return res;
+  try {
+    var kids = res.props && res.props.children;
+    if (kids === undefined || kids === null) kids = [];
+    if (!Array.isArray(kids)) kids = [kids];
+    return React.cloneElement(res, {}, kids.concat([pill]));
+  } catch (_) {
+    return React.createElement(
+      ReactNative.View,
+      { style: { flexDirection: "row", alignItems: "center", flex: 1 } },
+      res, pill
+    );
+  }
+}
+
+
+
+function patchProfiles() {
+  var m = vendetta.metro;
+  var fp = function() { try { return m.findByProps.apply(m, arguments); } catch(_) { return null; } };
+  var fd = function(n) { try { return m.findByDisplayName(n, false); } catch(_) { return null; } };
+
+  // ── 1. Profile badge row ────────────────────────────────────────────────────
+  // The badge row renders Nitro, HypeSquad, etc. We append our pill here.
+  var badgeMod = fp("ProfileBadge") || fp("getBadges", "ProfileBadge") || fp("UserProfileBadgeList");
+  if (badgeMod) {
+    ["ProfileBadge", "UserProfileBadgeList", "BadgeList", "default"].forEach(function(key) {
+      monkeyPatch(badgeMod, key, wrapBadgeRow, "badgeMod." + key);
+    });
+  }
+  // Also try by display name
+  ["ProfileBadges", "UserProfileBadgeList", "BadgeList"].forEach(function(name) {
+    var mod = fd(name);
+    if (mod && mod.default) monkeyPatch(mod, "default", wrapBadgeRow, name + ".default");
+    else if (typeof mod === "function") { var w = {fn:mod}; monkeyPatch(w, "fn", wrapBadgeRow, name); }
+  });
+
+  // ── 2. Profile body / sheet (fallback full-profile patch) ───────────────────
+  var bodyMod = fp("UserProfileSection", "ProfileBadge") || fp("UserProfileSection");
+  if (bodyMod) {
+    ["UserProfileSection", "ProfileBody", "default"].forEach(function(key) {
+      monkeyPatch(bodyMod, key, wrapBadgeRow, "bodyMod." + key);
+    });
+  }
+  ["UserProfile", "UserProfileBody", "UserSheet", "UserProfileSheetInner",
+   "GuildMemberProfile", "GuildMemberProfileSheet", "UserProfileSheet"].forEach(function(name) {
+    var mod = fd(name);
+    if (mod && mod.default) monkeyPatch(mod, "default", wrapBadgeRow, name + ".default");
+  });
+
+  // ── 3. DM channel header ────────────────────────────────────────────────────
+  var dmKeys = ["DMUserHeader", "DirectMessageHeader", "PrivateChannelHeader"];
+  dmKeys.forEach(function(key) {
+    // findByProps
+    var mod = fp(key);
+    if (mod) {
+      [key, "default"].forEach(function(k) {
+        monkeyPatch(mod, k, wrapDMHeader, "dm." + k);
+      });
+    }
+    // findByDisplayName
+    var dmod = fd(key);
+    if (dmod && dmod.default) monkeyPatch(dmod, "default", wrapDMHeader, key + "_dn");
+  });
+  // Channel header (covers DMs on some builds)
+  var chanHdr = fp("ChannelHeader") || fp("HeaderBar", "ChannelHeader");
+  if (chanHdr) {
+    ["ChannelHeader", "HeaderBar", "default"].forEach(function(k) {
+      monkeyPatch(chanHdr, k, wrapDMHeader, "chanHdr." + k);
+    });
+  }
+}
+
+// (extractLocale + extractUid + wrappers defined above)
 
 // ── Ticker: refresh live clock every 60s ──────────────────────────────────────
 var _tickerInterval = null;
