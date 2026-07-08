@@ -107,25 +107,41 @@ function clearUserTZ(uid) { if (stor && stor.users) delete stor.users[uid]; }
 
 // ── Module refs ────────────────────────────────────────────────────────────────
 var React, ReactNative, UserStore, Dispatcher;
-var _patches = [];
+var _unpatches = [];
 
 function loadModules() {
-  try {
-    var m = vendetta.metro;
-    React = m.common && m.common.React;
-    ReactNative = m.common && m.common.ReactNative;
-    var fs = function(n) { try { return m.findByStoreName(n); } catch (_) { return null; } };
-    var fp = function() { try { return m.findByProps.apply(m, arguments); } catch (_) { return null; } };
-    UserStore = fs("UserStore");
-    Dispatcher = fp("dispatch", "subscribe", "flushWaitQueue") || fp("_subscriptions", "subscribe");
-    if (!React || !ReactNative) { console.error("[UTZ] React/RN missing"); return false; }
-    return true;
-  } catch (e) { console.error("[UTZ] loadModules:", e); return false; }
+  var m = vendetta.metro;
+  React = m.common && m.common.React;
+  ReactNative = m.common && m.common.ReactNative;
+  UserStore = (function() { try { return m.findByStoreName("UserStore"); } catch (_) { return null; } })();
+  Dispatcher = (function() {
+    try { return m.findByProps("dispatch", "subscribe", "flushWaitQueue") || m.findByProps("_subscriptions", "subscribe"); }
+    catch (_) { return null; }
+  })();
+  if (!React || !ReactNative) { console.error("[UTZ] React/RN missing"); return false; }
+  return true;
 }
 
 function getLocale(uid) {
   try { var u = UserStore && UserStore.getUser && UserStore.getUser(uid); return u && u.locale; }
   catch (_) { return null; }
+}
+
+// ── Extract userId from component props ───────────────────────────────────────
+function uidFromProps(props) {
+  if (!props) return null;
+  if (props.userId) return String(props.userId);
+  if (props.user && props.user.id) return String(props.user.id);
+  if (props.channel) {
+    if (props.channel.recipientId) return String(props.channel.recipientId);
+    if (props.channel.recipients && props.channel.recipients[0]) return String(props.channel.recipients[0]);
+  }
+  if (props.guildMember && props.guildMember.userId) return String(props.guildMember.userId);
+  if (props.member && props.member.userId) return String(props.member.userId);
+  if (props.profileContext && props.profileContext.userId) return String(props.profileContext.userId);
+  if (props.peekSheetConfig && props.peekSheetConfig.userId) return String(props.peekSheetConfig.userId);
+  if (props.route && props.route.params && props.route.params.userId) return String(props.route.params.userId);
+  return null;
 }
 
 // ── Time pill UI ───────────────────────────────────────────────────────────────
@@ -163,52 +179,10 @@ function makeTimePill(uid, compact) {
   );
 }
 
-// ── patcher.instead — matches reference plugin pattern exactly ────────────────
-// Reference: patcher.instead('locale', moment, (args, origFunc) => { ... })
-function patchInstead(methodName, obj, injector, label) {
-  if (!obj || typeof obj[methodName] !== "function") return false;
-  if (obj[methodName].__utz) return false;
-  try {
-    var unpatch = vendetta.patcher.instead(methodName, obj, function(args, origFunc) {
-      return injector(args, origFunc);
-    });
-    obj[methodName].__utz = true;
-    _patches.push(function() { try { unpatch(); delete obj[methodName].__utz; } catch (_) {} });
-    console.log("[UTZ] instead: " + label);
-    return true;
-  } catch (_) {
-    // Monkey-patch fallback if patcher.instead unavailable
-    var orig = obj[methodName];
-    obj[methodName] = function() {
-      var result = orig.apply(this, arguments);
-      try { return injector(Array.prototype.slice.call(arguments), orig) || result; }
-      catch (_) { return result; }
-    };
-    obj[methodName].__utz = true;
-    _patches.push(function() { try { obj[methodName] = orig; } catch (_) {} });
-    console.log("[UTZ] monkey fallback: " + label);
-    return true;
-  }
-}
+// ── Revenge-style patching helpers ────────────────────────────────────────────
+// Pattern: patcher.after(methodName, module, ([props], returnValue) => modifiedReturn)
+// This lets the original render, then we append our pill to the output.
 
-// ── Extract userId from args[0] (component props) ─────────────────────────────
-function uidFromProps(props) {
-  if (!props) return null;
-  if (props.userId) return String(props.userId);
-  if (props.user && props.user.id) return String(props.user.id);
-  if (props.channel) {
-    if (props.channel.recipientId) return String(props.channel.recipientId);
-    if (props.channel.recipients && props.channel.recipients[0]) return String(props.channel.recipients[0]);
-  }
-  if (props.guildMember && props.guildMember.userId) return String(props.guildMember.userId);
-  if (props.member && props.member.userId) return String(props.member.userId);
-  if (props.profileContext && props.profileContext.userId) return String(props.profileContext.userId);
-  if (props.peekSheetConfig && props.peekSheetConfig.userId) return String(props.peekSheetConfig.userId);
-  if (props.route && props.route.params && props.route.params.userId) return String(props.route.params.userId);
-  return null;
-}
-
-// Append our pill into a React element's children list
 function appendPill(res, uid, compact) {
   if (!res) return res;
   var pill = makeTimePill(uid, compact);
@@ -227,40 +201,57 @@ function appendPill(res, uid, compact) {
   }
 }
 
+/**
+ * tryPatch — Revenge-style patcher.after helper.
+ * Finds a module, patches a method with patcher.after, pushes unpatch to cleanup array.
+ * @param {string} methodName - Method to patch on the module
+ * @param {Function} finder - Returns the module (or null)
+ * @param {Function} callback - patcher.after callback: (args, returnValue) => modifiedReturn
+ * @param {string} label - Debug label
+ */
+function tryPatch(methodName, finder, callback, label) {
+  try {
+    var mod = finder();
+    if (mod && typeof mod[methodName] === "function") {
+      var unpatch = vendetta.patcher.after(methodName, mod, callback);
+      _unpatches.push(unpatch);
+      console.log("[UTZ] patched: " + label);
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 // ── Profile & DM patching ──────────────────────────────────────────────────────
 function patchProfiles() {
   var m = vendetta.metro;
   var fp = function() { try { return m.findByProps.apply(m, arguments); } catch (_) { return null; } };
   var fd = function(n) { try { return m.findByDisplayName(n, false); } catch (_) { return null; } };
 
-  // Profile injector: call origFunc first (like reference calls origFunc()), then append pill
-  function profileInjector(args, origFunc) {
-    var res = origFunc.apply(null, args);
+  // Profile injector callback for patcher.after:
+  // Original function runs first → we get its return value → append our pill
+  function profileAfter(args, ret) {
     var uid = uidFromProps(args[0]);
-    if (!uid) return res;
-    return appendPill(res, uid, false);
+    if (!uid) return;          // return undefined = keep original
+    return appendPill(ret, uid, false);  // return modified = replace
   }
+
   // DM header injector: compact pill
-  function dmInjector(args, origFunc) {
-    var res = origFunc.apply(null, args);
+  function dmAfter(args, ret) {
     var uid = uidFromProps(args[0]);
-    if (!uid) return res;
-    return appendPill(res, uid, true);
+    if (!uid) return;
+    return appendPill(ret, uid, true);
   }
 
   // ── 1. UserProfileSection (named export — most reliable) ─────────────────────
-  var sectionMod = fp("UserProfileSection");
-  if (sectionMod) {
-    ["UserProfileSection", "default"].forEach(function(k) {
-      patchInstead(k, sectionMod, profileInjector, "UserProfileSection." + k);
-    });
-  }
+  tryPatch("UserProfileSection", function() { return fp("UserProfileSection"); }, profileAfter, "UserProfileSection");
+  tryPatch("default", function() { return fp("UserProfileSection"); }, profileAfter, "UserProfileSection.default");
 
   // ── 2. Badge row ──────────────────────────────────────────────────────────────
   var badgeMod = fp("ProfileBadge") || fp("UserProfileBadgeList");
   if (badgeMod) {
     ["ProfileBadge", "UserProfileBadgeList", "BadgeList", "default"].forEach(function(k) {
-      patchInstead(k, badgeMod, profileInjector, "badge." + k);
+      tryPatch(k, function() { return badgeMod; }, profileAfter, "badge." + k);
     });
   }
 
@@ -268,21 +259,21 @@ function patchProfiles() {
   ["ProfileBadges","UserProfileBadgeList","UserProfile","UserProfileBody",
    "UserSheet","UserProfileSheetInner","GuildMemberProfile",
    "GuildMemberProfileSheet","UserProfileSheet","ProfileBody"].forEach(function(name) {
-    var mod = fd(name);
-    if (mod && mod.default) patchInstead("default", mod, profileInjector, name);
+    tryPatch("default", function() { return fd(name); }, profileAfter, name);
   });
 
   // ── 4. DM / channel header ────────────────────────────────────────────────────
   ["DMUserHeader","DirectMessageHeader","PrivateChannelHeader","ChannelHeader"].forEach(function(key) {
-    var pm = fp(key);
-    if (pm) { [key, "default"].forEach(function(k) { patchInstead(k, pm, dmInjector, "dm."+k); }); }
-    var dm = fd(key);
-    if (dm && dm.default) patchInstead("default", dm, dmInjector, key+".dn");
+    // Try via findByProps
+    tryPatch(key, function() { return fp(key); }, dmAfter, "dm." + key);
+    tryPatch("default", function() { return fp(key); }, dmAfter, "dm." + key + ".default");
+    // Try via findByDisplayName
+    tryPatch("default", function() { return fd(key); }, dmAfter, key + ".dn");
   });
 
-  // ── 5. GUARANTEED fallback: FluxDispatcher profile-fetch event ───────────────
-  // Fires every time Discord fetches/opens a user profile. Shows time as a
-  // brief notification-style toast so timezone info is ALWAYS visible.
+  // ── 5. FluxDispatcher profile-fetch fallback ────────────────────────────────
+  // Fires every time Discord opens a user profile. Shows timezone as a toast
+  // so the info is ALWAYS visible regardless of which components got patched.
   if (Dispatcher) {
     var onProfileFetch = function(data) {
       try {
@@ -299,7 +290,7 @@ function patchProfiles() {
     };
     try {
       Dispatcher.subscribe("USER_PROFILE_FETCH_SUCCESS", onProfileFetch);
-      _patches.push(function() {
+      _unpatches.push(function() {
         try { Dispatcher.unsubscribe("USER_PROFILE_FETCH_SUCCESS", onProfileFetch); } catch (_) {}
       });
       console.log("[UTZ] FluxDispatcher fallback active");
@@ -429,26 +420,17 @@ function SettingsPage() {
 }
 
 // ── Plugin lifecycle ───────────────────────────────────────────────────────────
-var _unregSection = null;
-
 function onLoad() {
   initStorage();
   if (!loadModules()) return;
   patchProfiles();
-
-  try {
-    var reg = vendetta.ui.settings && vendetta.ui.settings.registerSection;
-    if (typeof reg === "function") _unregSection = reg({ name: "UserTimezone", render: SettingsPage });
-  } catch (e) { console.warn("[UTZ] registerSection:", e); }
-
   try { vendetta.ui.toasts.showToast("\uD83C\uDF0D UserTimezone loaded", 0); } catch (_) {}
-  console.log("[UTZ] loaded");
+  console.log("[UTZ] loaded — " + _unpatches.length + " patches active");
 }
 
 function onUnload() {
-  _patches.forEach(function(p) { try { p(); } catch (_) {} });
-  _patches = [];
-  try { if (typeof _unregSection === "function") _unregSection(); } catch (_) {}
+  _unpatches.forEach(function(p) { try { p(); } catch (_) {} });
+  _unpatches = [];
 }
 
 return { onLoad: onLoad, onUnload: onUnload, settings: SettingsPage };
