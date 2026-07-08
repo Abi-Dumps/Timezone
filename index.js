@@ -1,7 +1,12 @@
 (() => {
 "use strict";
 
-// ── Timezone list ──────────────────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+// UserTimezone Plugin — from-scratch rewrite using Revenge patcher patterns
+// Pattern: vendetta.patcher.instead(method, module, ([props], origFunc) => { ... })
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// ── Data ──────────────────────────────────────────────────────────────────────
 var TIMEZONES = [
   { label: "-12:00  International Date Line West", iana: "Etc/GMT+12" },
   { label: "-11:00  Coordinated Universal Time-11", iana: "Etc/GMT+11" },
@@ -77,6 +82,7 @@ var LOCALE_MAP = {
   "id":"Asia/Jakarta","ms":"Asia/Kuala_Lumpur","th":"Asia/Bangkok","vi":"Asia/Ho_Chi_Minh",
 };
 
+// ── Utilities ─────────────────────────────────────────────────────────────────
 function guessTimezone(locale) {
   if (!locale) return null;
   return LOCALE_MAP[locale] || LOCALE_MAP[locale.split("-")[0]] || null;
@@ -95,40 +101,78 @@ function getOffsetStr(iana) {
   return e ? e.label.split("  ")[0].trim() : "";
 }
 
-// ── Storage ────────────────────────────────────────────────────────────────────
+// ── Core state ────────────────────────────────────────────────────────────────
+var React = null;
+var ReactNative = null;
+var UserStore = null;
+var Dispatcher = null;
 var stor = null;
-function initStorage() {
-  try { stor = vendetta.plugin.storage; if (!stor.users) stor.users = {}; }
-  catch (_) { stor = { users: {} }; }
+var _cleanups = []; // all unpatch/unsubscribe functions
+
+// Safe module finders — same pattern as Revenge sample plugins
+function fp() {
+  try { return vendetta.metro.findByProps.apply(vendetta.metro, arguments); }
+  catch (_) { return null; }
 }
+function fs(name) {
+  try { return vendetta.metro.findByStoreName(name); }
+  catch (_) { return null; }
+}
+function fd(name) {
+  try { return vendetta.metro.findByDisplayName(name, false); }
+  catch (_) { return null; }
+}
+
+// ── Storage ───────────────────────────────────────────────────────────────────
 function getUserTZ(uid) { return stor && stor.users && stor.users[uid] || null; }
 function setUserTZ(uid, iana) { if (stor) stor.users[uid] = iana; }
 function clearUserTZ(uid) { if (stor && stor.users) delete stor.users[uid]; }
 
-// ── Module refs ────────────────────────────────────────────────────────────────
-var React, ReactNative, UserStore, Dispatcher;
-var _unpatches = [];
-
-function loadModules() {
-  var m = vendetta.metro;
-  React = m.common && m.common.React;
-  ReactNative = m.common && m.common.ReactNative;
-  UserStore = (function() { try { return m.findByStoreName("UserStore"); } catch (_) { return null; } })();
-  Dispatcher = (function() {
-    try { return m.findByProps("dispatch", "subscribe", "flushWaitQueue") || m.findByProps("_subscriptions", "subscribe"); }
-    catch (_) { return null; }
-  })();
-  if (!React || !ReactNative) { console.error("[UTZ] React/RN missing"); return false; }
-  return true;
-}
-
 function getLocale(uid) {
-  try { var u = UserStore && UserStore.getUser && UserStore.getUser(uid); return u && u.locale; }
+  try { var u = UserStore && UserStore.getUser(uid); return u && u.locale; }
   catch (_) { return null; }
 }
 
-// ── Extract userId from component props ───────────────────────────────────────
-function uidFromProps(props) {
+// ── Time pill component ───────────────────────────────────────────────────────
+function TimePill(uid, compact) {
+  if (!React || !ReactNative) return null;
+  var iana = getUserTZ(uid) || guessTimezone(getLocale(uid));
+  if (!iana) return null;
+
+  var e = React.createElement;
+  var V = ReactNative.View;
+  var T = ReactNative.Text;
+  var timeStr = formatTime(iana);
+  var offset = getOffsetStr(iana);
+
+  if (compact) {
+    return e(V, { key: "utz-pill", style: {
+      flexDirection: "row", alignItems: "center",
+      backgroundColor: "#5865f218", borderRadius: 999,
+      paddingHorizontal: 8, paddingVertical: 3, marginLeft: 6,
+      borderWidth: 1, borderColor: "#5865f235",
+    }},
+      e(T, { style: { fontSize: 12 } }, "\uD83D\uDD50 "),
+      e(T, { style: { color: "#b5bac1", fontSize: 12, fontWeight: "600" } },
+        timeStr + (offset ? "  " + offset : ""))
+    );
+  }
+
+  return e(V, { key: "utz-pill", style: {
+    flexDirection: "row", alignItems: "center",
+    backgroundColor: "#5865f218", borderRadius: 999,
+    paddingHorizontal: 10, paddingVertical: 5,
+    marginLeft: 4, marginTop: 4,
+    borderWidth: 1, borderColor: "#5865f240",
+  }},
+    e(T, { style: { fontSize: 14 } }, "\uD83D\uDD50"),
+    e(T, { style: { color: "#c9cdfb", fontSize: 13, fontWeight: "700", marginLeft: 5 } }, timeStr),
+    offset && e(T, { style: { color: "#72767d", fontSize: 11, marginLeft: 5 } }, offset)
+  );
+}
+
+// ── Extract userId from props ─────────────────────────────────────────────────
+function extractUserId(props) {
   if (!props) return null;
   if (props.userId) return String(props.userId);
   if (props.user && props.user.id) return String(props.user.id);
@@ -144,156 +188,123 @@ function uidFromProps(props) {
   return null;
 }
 
-// ── Time pill UI ───────────────────────────────────────────────────────────────
-function makeTimePill(uid, compact) {
-  if (!React || !ReactNative) return null;
-  var iana = getUserTZ(uid) || guessTimezone(getLocale(uid));
-  if (!iana) return null;
-  var e = React.createElement;
-  var V = ReactNative.View;
-  var T = ReactNative.Text;
-  var timeStr = formatTime(iana);
-  var offset = getOffsetStr(iana);
-  if (compact) {
-    return e(V, { key: "utz", style: {
-      flexDirection: "row", alignItems: "center",
-      backgroundColor: "#5865f218", borderRadius: 999,
-      paddingHorizontal: 8, paddingVertical: 3, marginLeft: 6,
-      borderWidth: 1, borderColor: "#5865f235",
-    }},
-      e(T, { style: { fontSize: 12 } }, "\uD83D\uDD50 "),
-      e(T, { style: { color: "#b5bac1", fontSize: 12, fontWeight: "600" } },
-        timeStr + (offset ? "  " + offset : ""))
-    );
-  }
-  return e(V, { key: "utz", style: {
-    flexDirection: "row", alignItems: "center",
-    backgroundColor: "#5865f218", borderRadius: 999,
-    paddingHorizontal: 10, paddingVertical: 5,
-    marginLeft: 4, marginTop: 4,
-    borderWidth: 1, borderColor: "#5865f240",
-  }},
-    e(T, { style: { fontSize: 14 } }, "\uD83D\uDD50"),
-    e(T, { style: { color: "#c9cdfb", fontSize: 13, fontWeight: "700", marginLeft: 5 } }, timeStr),
-    offset && e(T, { style: { color: "#72767d", fontSize: 11, marginLeft: 5 } }, offset)
-  );
-}
-
-// ── Revenge-style patching helpers ────────────────────────────────────────────
-// Pattern: patcher.after(methodName, module, ([props], returnValue) => modifiedReturn)
-// This lets the original render, then we append our pill to the output.
-
-function appendPill(res, uid, compact) {
-  if (!res) return res;
-  var pill = makeTimePill(uid, compact);
-  if (!pill) return res;
+// ── Append pill to React element children ─────────────────────────────────────
+function injectPill(result, uid, compact) {
+  if (!result || !uid) return result;
+  var pill = TimePill(uid, compact);
+  if (!pill) return result;
   try {
-    var kids = res.props && res.props.children;
+    var kids = result.props && result.props.children;
     if (kids == null) kids = [];
     if (!Array.isArray(kids)) kids = [kids];
-    return React.cloneElement(res, {}, kids.concat(pill));
+    return React.cloneElement(result, {}, kids.concat(pill));
   } catch (_) {
-    return React.createElement(
-      ReactNative.View,
+    return React.createElement(ReactNative.View,
       { style: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" } },
-      res, pill
+      result, pill
     );
   }
 }
 
-/**
- * tryPatch — Revenge-style patcher.after helper.
- * Finds a module, patches a method with patcher.after, pushes unpatch to cleanup array.
- * @param {string} methodName - Method to patch on the module
- * @param {Function} finder - Returns the module (or null)
- * @param {Function} callback - patcher.after callback: (args, returnValue) => modifiedReturn
- * @param {string} label - Debug label
- */
-function tryPatch(methodName, finder, callback, label) {
-  try {
-    var mod = finder();
-    if (mod && typeof mod[methodName] === "function") {
-      var unpatch = vendetta.patcher.after(methodName, mod, callback);
-      _unpatches.push(unpatch);
-      console.log("[UTZ] patched: " + label);
-      return true;
-    }
-  } catch (_) {}
-  return false;
-}
+// ── Patching — exact Revenge pattern ──────────────────────────────────────────
+// Modeled after: patcher.instead('SuggestedCategory', datasource, ([props], orig) => { ... })
+// from revenge-plugins-main/plugins/no-suggestions/src/index.ts
 
-// ── Profile & DM patching ──────────────────────────────────────────────────────
-function patchProfiles() {
-  var m = vendetta.metro;
-  var fp = function() { try { return m.findByProps.apply(m, arguments); } catch (_) { return null; } };
-  var fd = function(n) { try { return m.findByDisplayName(n, false); } catch (_) { return null; } };
+function applyPatches() {
+  var patcher = vendetta.patcher;
 
-  // Profile injector callback for patcher.after:
-  // Original function runs first → we get its return value → append our pill
-  function profileAfter(args, ret) {
-    var uid = uidFromProps(args[0]);
-    if (!uid) return;          // return undefined = keep original
-    return appendPill(ret, uid, false);  // return modified = replace
+  // Profile component injector:
+  // Calls original first (like reference plugins), then appends pill
+  function profileInjector(args, origFunc) {
+    var result = origFunc.apply(this, args);
+    var uid = extractUserId(args[0]);
+    return uid ? injectPill(result, uid, false) : result;
   }
 
   // DM header injector: compact pill
-  function dmAfter(args, ret) {
-    var uid = uidFromProps(args[0]);
-    if (!uid) return;
-    return appendPill(ret, uid, true);
+  function dmInjector(args, origFunc) {
+    var result = origFunc.apply(this, args);
+    var uid = extractUserId(args[0]);
+    return uid ? injectPill(result, uid, true) : result;
   }
 
-  // ── 1. UserProfileSection (named export — most reliable) ─────────────────────
-  tryPatch("UserProfileSection", function() { return fp("UserProfileSection"); }, profileAfter, "UserProfileSection");
-  tryPatch("default", function() { return fp("UserProfileSection"); }, profileAfter, "UserProfileSection.default");
+  // Helper: try to patch a method on a module
+  // Returns true if patched, pushes unpatch to _cleanups
+  function patch(methodName, mod, injector, label) {
+    if (!mod || typeof mod[methodName] !== "function") return false;
+    if (mod[methodName].__utz_patched) return false; // prevent double-patch
+    try {
+      var unpatch = patcher.instead(methodName, mod, injector);
+      mod[methodName].__utz_patched = true;
+      _cleanups.push(function() {
+        try { unpatch(); delete mod[methodName].__utz_patched; } catch (_) {}
+      });
+      console.log("[UTZ] \u2713 " + label);
+      return true;
+    } catch (e) {
+      console.warn("[UTZ] patch failed: " + label, e);
+      return false;
+    }
+  }
 
-  // ── 2. Badge row ──────────────────────────────────────────────────────────────
+  // ── Profile targets ─────────────────────────────────────────────────────────
+
+  // 1. UserProfileSection (named export — most reliable)
+  var sectionMod = fp("UserProfileSection");
+  if (sectionMod) {
+    patch("UserProfileSection", sectionMod, profileInjector, "UserProfileSection");
+    patch("default", sectionMod, profileInjector, "UserProfileSection.default");
+  }
+
+  // 2. Badge row modules
   var badgeMod = fp("ProfileBadge") || fp("UserProfileBadgeList");
   if (badgeMod) {
     ["ProfileBadge", "UserProfileBadgeList", "BadgeList", "default"].forEach(function(k) {
-      tryPatch(k, function() { return badgeMod; }, profileAfter, "badge." + k);
+      patch(k, badgeMod, profileInjector, "badge." + k);
     });
   }
 
-  // ── 3. Display-name profile components ───────────────────────────────────────
-  ["ProfileBadges","UserProfileBadgeList","UserProfile","UserProfileBody",
-   "UserSheet","UserProfileSheetInner","GuildMemberProfile",
-   "GuildMemberProfileSheet","UserProfileSheet","ProfileBody"].forEach(function(name) {
-    tryPatch("default", function() { return fd(name); }, profileAfter, name);
+  // 3. Profile components by displayName
+  ["ProfileBadges", "UserProfileBadgeList", "UserProfile", "UserProfileBody",
+   "UserSheet", "UserProfileSheetInner", "GuildMemberProfile",
+   "GuildMemberProfileSheet", "UserProfileSheet", "ProfileBody"
+  ].forEach(function(name) {
+    var mod = fd(name);
+    if (mod && mod.default) patch("default", mod, profileInjector, name);
   });
 
-  // ── 4. DM / channel header ────────────────────────────────────────────────────
-  ["DMUserHeader","DirectMessageHeader","PrivateChannelHeader","ChannelHeader"].forEach(function(key) {
-    // Try via findByProps
-    tryPatch(key, function() { return fp(key); }, dmAfter, "dm." + key);
-    tryPatch("default", function() { return fp(key); }, dmAfter, "dm." + key + ".default");
-    // Try via findByDisplayName
-    tryPatch("default", function() { return fd(key); }, dmAfter, key + ".dn");
+  // ── DM / channel header targets ─────────────────────────────────────────────
+  ["DMUserHeader", "DirectMessageHeader", "PrivateChannelHeader", "ChannelHeader"
+  ].forEach(function(key) {
+    var propMod = fp(key);
+    if (propMod) {
+      patch(key, propMod, dmInjector, "dm." + key);
+      patch("default", propMod, dmInjector, "dm." + key + ".default");
+    }
+    var dnMod = fd(key);
+    if (dnMod && dnMod.default) patch("default", dnMod, dmInjector, key + ".dn");
   });
 
-  // ── 5. FluxDispatcher profile-fetch fallback ────────────────────────────────
-  // Fires every time Discord opens a user profile. Shows timezone as a toast
-  // so the info is ALWAYS visible regardless of which components got patched.
+  // ── FluxDispatcher fallback (guaranteed) ────────────────────────────────────
+  // Fires on every profile open, shows timezone as toast
   if (Dispatcher) {
-    var onProfileFetch = function(data) {
+    var handler = function(data) {
       try {
         var uid = data && (data.userId || (data.user && data.user.id));
         if (!uid) return;
         var iana = getUserTZ(uid) || guessTimezone(getLocale(uid));
         if (!iana) return;
-        var timeStr = formatTime(iana);
-        var offset = getOffsetStr(iana);
         vendetta.ui.toasts.showToast(
-          "\uD83D\uDD50 " + timeStr + (offset ? "  " + offset : ""), 0
+          "\uD83D\uDD50 " + formatTime(iana) + (getOffsetStr(iana) ? "  " + getOffsetStr(iana) : ""), 0
         );
       } catch (_) {}
     };
     try {
-      Dispatcher.subscribe("USER_PROFILE_FETCH_SUCCESS", onProfileFetch);
-      _unpatches.push(function() {
-        try { Dispatcher.unsubscribe("USER_PROFILE_FETCH_SUCCESS", onProfileFetch); } catch (_) {}
+      Dispatcher.subscribe("USER_PROFILE_FETCH_SUCCESS", handler);
+      _cleanups.push(function() {
+        try { Dispatcher.unsubscribe("USER_PROFILE_FETCH_SUCCESS", handler); } catch (_) {}
       });
-      console.log("[UTZ] FluxDispatcher fallback active");
+      console.log("[UTZ] \u2713 FluxDispatcher fallback");
     } catch (_) {}
   }
 }
@@ -321,16 +332,21 @@ function SettingsPage() {
   var filteredTZ = React.useMemo(function() {
     if (!tzSearch) return TIMEZONES;
     var q = tzSearch.toLowerCase();
-    return TIMEZONES.filter(function(t) { return t.label.toLowerCase().includes(q) || t.iana.toLowerCase().includes(q); });
+    return TIMEZONES.filter(function(t) {
+      return t.label.toLowerCase().includes(q) || t.iana.toLowerCase().includes(q);
+    });
   }, [tzSearch]);
 
   var S = {
     wrap: { flex: 1, backgroundColor: "#1e1f22", padding: 16 },
     hdr: { color: "#5865f2", fontSize: 22, fontWeight: "800", marginBottom: 2 },
     sub: { color: "#9ea3ac", fontSize: 12, marginBottom: 16 },
-    sec: { color: "#9ea3ac", fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginTop: 16, marginBottom: 8 },
-    input: { backgroundColor: "#2b2d31", color: "#e8e9ed", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, marginBottom: 10 },
-    row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#ffffff10" },
+    sec: { color: "#9ea3ac", fontSize: 10, fontWeight: "700", textTransform: "uppercase",
+           letterSpacing: 1, marginTop: 16, marginBottom: 8 },
+    input: { backgroundColor: "#2b2d31", color: "#e8e9ed", borderRadius: 8,
+             paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, marginBottom: 10 },
+    row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+           paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#ffffff10" },
     lbl: { color: "#e8e9ed", fontSize: 14, flex: 1 },
     sub2: { color: "#72767d", fontSize: 11, marginTop: 1 },
     tzItem: { paddingVertical: 10, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: "#ffffff08" },
@@ -354,9 +370,12 @@ function SettingsPage() {
         e(V, { style: { flex: 1 } },
           e(T, { style: S.lbl }, "\uD83D\uDC64 " + u.name),
           e(T, { style: S.uid }, u.id),
-          e(T, { style: [S.sub2, { marginTop: 4 }] }, "\uD83D\uDD50 " + formatTime(u.iana) + "   \u2014   " + getOffsetStr(u.iana))
+          e(T, { style: [S.sub2, { marginTop: 4 }] },
+            "\uD83D\uDD50 " + formatTime(u.iana) + "   \u2014   " + getOffsetStr(u.iana))
         ),
-        e(TO, { style: S.del, onPress: function() { clearUserTZ(u.id); setTick(function(t) { return t + 1; }); } },
+        e(TO, { style: S.del, onPress: function() {
+          clearUserTZ(u.id); setTick(function(t) { return t + 1; });
+        }},
           e(T, { style: S.delTxt }, "\u2715")
         )
       )
@@ -419,18 +438,40 @@ function SettingsPage() {
   );
 }
 
-// ── Plugin lifecycle ───────────────────────────────────────────────────────────
+// ── Plugin lifecycle ──────────────────────────────────────────────────────────
 function onLoad() {
-  initStorage();
-  if (!loadModules()) return;
-  patchProfiles();
+  // Init storage
+  try { stor = vendetta.plugin.storage; if (!stor.users) stor.users = {}; }
+  catch (_) { stor = { users: {} }; }
+
+  // Load modules
+  try {
+    var m = vendetta.metro;
+    React = m.common.React;
+    ReactNative = m.common.ReactNative;
+    UserStore = fs("UserStore");
+    Dispatcher = fp("dispatch", "subscribe", "flushWaitQueue") || fp("_subscriptions", "subscribe");
+  } catch (e) {
+    console.error("[UTZ] Module load failed:", e);
+    return;
+  }
+
+  if (!React || !ReactNative) {
+    console.error("[UTZ] React/ReactNative not found");
+    return;
+  }
+
+  // Apply all patches
+  applyPatches();
+
   try { vendetta.ui.toasts.showToast("\uD83C\uDF0D UserTimezone loaded", 0); } catch (_) {}
-  console.log("[UTZ] loaded — " + _unpatches.length + " patches active");
+  console.log("[UTZ] Loaded — " + _cleanups.length + " patches active");
 }
 
 function onUnload() {
-  _unpatches.forEach(function(p) { try { p(); } catch (_) {} });
-  _unpatches = [];
+  _cleanups.forEach(function(fn) { try { fn(); } catch (_) {} });
+  _cleanups = [];
+  console.log("[UTZ] Unloaded");
 }
 
 return { onLoad: onLoad, onUnload: onUnload, settings: SettingsPage };
